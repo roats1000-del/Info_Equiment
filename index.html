@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>嘉義縣立大林國中 - 載具管理系統</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { --tljh-blue: #004a8d; --tljh-light: #f0f7ff; }
+        body { font-family: "Microsoft JhengHei", sans-serif; background-color: #fff; color: #333; }
+        /* 頂部 Logo 區塊 */
+        .header-top { background: white; padding: 15px 25px; display: flex; align-items: center; border-bottom: 3px solid var(--tljh-blue); }
+        .school-logo { height: 60px; margin-right: 15px; cursor: pointer; }
+        .school-title { color: var(--tljh-blue); font-weight: bold; font-size: 24px; margin: 0; }
+        /* 功能按鈕區 */
+        .toolbar { background: var(--tljh-light); padding: 15px; border-bottom: 1px solid #ddd; }
+        .btn-tljh { background-color: var(--tljh-blue); color: white; border-radius: 0; padding: 8px 15px; border: 1px solid #003a6d; }
+        .btn-tljh:hover { background-color: #003a6d; color: white; }
+        /* 搜尋與路徑區塊 */
+        .info-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: nowrap; }
+        .label-nowrap { white-space: nowrap; font-weight: bold; min-width: 110px; }
+        /* 表格樣式 */
+        .table-container { border: 1px solid var(--tljh-blue); margin-top: 10px; height: calc(100vh - 400px); overflow-y: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        thead th { position: sticky; top: 0; background-color: var(--tljh-blue) !important; color: white; border: 1px solid #ddd; padding: 12px; text-align: center; z-index: 10; cursor: pointer; }
+        thead th:hover { background-color: #003a6d !important; }
+        tbody td { border: 1px solid #eee; padding: 10px; text-align: center; }
+        tr:nth-child(even) { background-color: #fcfcfc; }
+        .status-danger { color: #d9534f; font-weight: bold; }
+        /* 久未使用統計列 */
+        .stats-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+        .stat-badge { background: #f8d7da; color: #842029; border: 1px solid #f5c2c7; padding: 5px 12px; border-radius: 20px; font-size: 0.9rem; }
+        .stat-badge .loc { font-weight: bold; }
+        .stat-empty { background: #d1e7dd; color: #0f5132; border-color: #badbcc; }
+        .stat-total { background: var(--tljh-blue); color: white; padding: 5px 14px; border-radius: 20px; font-size: 0.9rem; font-weight: bold; }
+        
+        /* 頁尾連結樣式 */
+        .footer-link { text-decoration: none !important; color: inherit; }
+        .footer-link:hover { color: var(--tljh-blue); }
+
+        @media print { .no-print { display: none !important; } .table-container { height: auto; border: none; } }
+    </style>
+</head>
+<body onload="autoLoadFile()">
+<!-- 1. 學校 Logo 區 (已加入超連結) -->
+<div class="header-top">
+    <a href="https://www.tljh.cyc.edu.tw/" target="_blank">
+        <img src="https://www.tljh.cyc.edu.tw/uploads/tadnews/image/webpic/images/tljh_loo_new.png" class="school-logo" alt="TLJH Logo" onerror="this.src='https://via.placeholder.com/60x60?text=TLJH'">
+    </a>
+    <div>
+        <h1 class="school-title">學校載具管理系統</h1>
+        <small class="text-muted">嘉義縣立大林國中校園資訊管理</small>
+    </div>
+</div>
+
+<div class="toolbar no-print">
+    <div class="container-fluid">
+        <div class="info-row mb-3">
+            <i class="bi bi-search" style="font-size: 1.2rem; color: var(--tljh-blue);"></i>
+            <span class="label-nowrap">關鍵字搜尋：</span>
+            <input type="text" id="searchInput" class="form-control" placeholder="輸入關鍵字..." onkeyup="filterTable()">
+            <div class="d-flex gap-2 ms-auto">
+                <button class="btn btn-tljh" onclick="exportToExcel()"><i class="bi bi-file-earmark-excel"></i> 輸出 Excel 檔</button>
+                <button class="btn btn-tljh" onclick="window.print()"><i class="bi bi-file-pdf"></i> 產生 PDF</button>
+                <button class="btn btn-outline-secondary" onclick="location.reload()"><i class="bi bi-arrow-clockwise"></i> 重載資料</button>
+            </div>
+        </div>
+        <div class="info-row mb-2">
+            <i class="bi bi-folder-fill" style="color: #edb431;"></i>
+            <span class="label-nowrap">輸出儲存位置：</span>
+            <input type="text" id="pathDisplay" class="form-control form-control-sm" value="C:/Users/School/Desktop" style="background: #e9ecef;">
+            <button class="btn btn-sm btn-secondary label-nowrap" onclick="selectFolder()">選擇資料夾</button>
+        </div>
+        <div class="info-row">
+            <i class="bi bi-file-earmark-arrow-up-fill" style="color: var(--tljh-blue);"></i>
+            <span class="label-nowrap">資料來源：</span>
+            <span class="text-muted me-2" id="fileStatus">優先搜尋「載具清單.xlsx」...</span>
+            <input type="file" id="fileInput" class="d-none" accept=".xlsx" onchange="manualLoadFile(this)">
+            <button class="btn btn-sm btn-primary label-nowrap" onclick="document.getElementById('fileInput').click()"><i class="bi bi-upload"></i> 選擇讀取檔案</button>
+        </div>
+    </div>
+</div>
+
+<div class="container-fluid">
+    <div id="statsBar" class="stats-bar"></div>
+    <div class="table-container">
+        <table id="deviceTable">
+            <thead>
+                <tr>
+                    <th onclick="sortTable(0)">作業系統 <i class="bi bi-arrow-down-up small"></i></th>
+                    <th onclick="sortTable(1)">serialNumber <i class="bi bi-arrow-down-up small"></i></th>
+                    <th onclick="sortTable(2)">計畫名稱 <i class="bi bi-arrow-down-up small"></i></th>
+                    <th onclick="sortTable(3)">存放位置 <i class="bi bi-arrow-down-up small"></i></th>
+                    <th onclick="sortTable(4)">使用者 <i class="bi bi-arrow-down-up small"></i></th>
+                    <th onclick="sortTable(5)">學校別稱 <i class="bi bi-arrow-down-up small"></i></th>
+                    <th onclick="sortTable(6)">備註 <i class="bi bi-arrow-down-up small"></i></th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr><td colspan="7" style="padding:100px; color:#aaa;">系統讀取中...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 2 & 3. 網頁底部署名與提醒 -->
+<footer class="mt-4 mb-4 text-center no-print" style="color: #555; line-height: 1.8;">
+    <div style="font-size: 1.1rem; font-weight: bold; color: #d9534f;">**本頁資訊非即時更新，僅供參考用**</div>
+    <div id="lastUpdateDisplay" style="font-size: 0.9rem;">最後修改時間：確認中...</div>
+    <div style="font-size: 0.9rem;">Made by 資訊組 <a href="https://roats1000.blogspot.com/" target="_blank" class="footer-link">張佑正</a></div>
+</footer>
+
+<script>
+    let rawData = [];
+    let currentDisplayData = [];
+    const SYSTEM_DATE = new Date(); 
+    const STALE_DAYS = 90; // 久未使用判定門檻（天）
+
+    async function autoLoadFile() {
+        try {
+            const response = await fetch('載具清單.xlsx');
+            if (!response.ok) throw new Error('File not found');
+            const arrayBuffer = await response.arrayBuffer();
+            processExcel(arrayBuffer);
+            document.getElementById('fileStatus').innerText = "已自動讀取同資料夾檔案";
+        } catch (err) {
+            document.getElementById('fileStatus').innerText = "未找到預設檔案，請手動選擇。";
+            document.getElementById('tableBody').innerHTML = `<tr><td colspan="7" style="padding:100px; color:#d9534f;">請點擊「選擇讀取檔案」手動載入。</td></tr>`;
+        }
+    }
+
+    function manualLoadFile(input) {
+        if (!input.files[0]) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            processExcel(e.target.result);
+            document.getElementById('fileStatus').innerText = "已載入手動選擇檔案：" + input.files[0].name;
+        };
+        reader.readAsArrayBuffer(input.files[0]);
+    }
+
+    function processExcel(buffer) {
+        const workbook = XLSX.read(buffer, { type: 'array' });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const json = XLSX.utils.sheet_to_json(firstSheet);
+        
+        let latestDateFound = null;
+
+        rawData = json.map(item => {
+            // 抓取最後連線日期 (假設在H欄，對應名稱為「最後連線」)
+            let lastConn = item['最後連線'] || item['最後連線.1'];
+            let remark = item['備註'] || "";
+            
+            if (lastConn) {
+                const connDate = new Date(lastConn);
+                // 找出整份表單中最晚的時間點
+                if (!latestDateFound || connDate > latestDateFound) {
+                    latestDateFound = connDate;
+                }
+
+                const diffDays = (SYSTEM_DATE - connDate) / (1000 * 60 * 60 * 24);
+                if (diffDays > STALE_DAYS) remark = "久未使用";
+            }
+
+            return {
+                "作業系統": item["作業系統"] || "Windows",
+                "serialNumber": item["serialNumber"] || "",
+                "計畫名稱": item["計畫名稱"] || "生生用平板",
+                "存放位置": item["存放位置"] || "",
+                "使用者": item["使用者"] || "",
+                "學校別稱": item["學校別稱"] || "",
+                "備註": remark
+            };
+        });
+
+        // 更新網頁下方的最後修改時間
+        if (latestDateFound && !isNaN(latestDateFound)) {
+            const formattedDate = latestDateFound.toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' });
+            document.getElementById('lastUpdateDisplay').innerText = "最後修改時間：" + formattedDate;
+        } else {
+            document.getElementById('lastUpdateDisplay').innerText = "最後修改時間：無日期資訊";
+        }
+
+        currentDisplayData = [...rawData];
+        renderTable(currentDisplayData);
+        renderStats();
+    }
+
+    function renderStats() {
+        const bar = document.getElementById('statsBar');
+        if (!rawData.length) { bar.innerHTML = ''; return; }
+
+        // 固定統計全部資料中的「久未使用」，依存放位置分組
+        const stale = rawData.filter(r => r["備註"] === "久未使用");
+        const grouped = {};
+        stale.forEach(r => {
+            const loc = (r["存放位置"] || "").trim() || "未填寫";
+            grouped[loc] = (grouped[loc] || 0) + 1;
+        });
+
+        // 依數量由多到少排序
+        const entries = Object.entries(grouped).sort((a, b) => b[1] - a[1]);
+
+        let html = `<span class="stat-total"><i class="bi bi-exclamation-triangle-fill"></i> 久未使用合計：${stale.length} 台</span>`;
+        if (entries.length === 0) {
+            html += `<span class="stat-badge stat-empty"><i class="bi bi-check-circle-fill"></i> 無久未使用載具</span>`;
+        } else {
+            html += entries.map(([loc, count]) =>
+                `<span class="stat-badge"><span class="loc">${loc}</span>：${count} 台</span>`
+            ).join('');
+        }
+        bar.innerHTML = html;
+    }
+
+    function renderTable(data) {
+        const body = document.getElementById('tableBody');
+        body.innerHTML = data.length > 0 ? data.map(row => `
+            <tr>
+                <td>${row["作業系統"]}</td>
+                <td>${row["serialNumber"]}</td>
+                <td>${row["計畫名稱"]}</td>
+                <td>${row["存放位置"]}</td>
+                <td>${row["使用者"]}</td>
+                <td>${row["學校別稱"]}</td>
+                <td class="${row["備註"] === '久未使用' ? 'status-danger' : ''}">${row["備註"]}</td>
+            </tr>
+        `).join('') : `<tr><td colspan="7" style="padding:100px; color:#aaa;">查無符合資料</td></tr>`;
+    }
+
+    function filterTable() {
+        const val = document.getElementById('searchInput').value.toLowerCase();
+        currentDisplayData = rawData.filter(row =>
+            Object.values(row).some(v => String(v).toLowerCase().includes(val))
+        );
+        renderTable(currentDisplayData);
+    }
+
+    function exportToExcel() {
+        const ts = new Date().toISOString().replace(/[:T-]/g, '').slice(0, 14);
+        const ws = XLSX.utils.json_to_sheet(currentDisplayData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "載具資料");
+        XLSX.writeFile(wb, `大林國中載具報表_${ts}.xlsx`);
+    }
+
+    let sortOrder = 1;
+    function sortTable(idx) {
+        sortOrder *= -1;
+        const keys = ["作業系統", "serialNumber", "計畫名稱", "存放位置", "使用者", "學校別稱", "備註"];
+        const key = keys[idx];
+        currentDisplayData.sort((a, b) => {
+            const valA = String(a[key]);
+            const valB = String(b[key]);
+            return valA.localeCompare(valB, 'zh-Hant') * sortOrder;
+        });
+        renderTable(currentDisplayData);
+    }
+</script>
+</body>
+</html>
